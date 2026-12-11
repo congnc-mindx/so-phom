@@ -1,0 +1,24 @@
+# Thư viện cài bằng npm (cài lại bằng npm install)
+node_modules/
+
+# Bản build (GitHub Actions tự build)
+dist/
+dev-dist/
+
+# Log & cache
+*.log
+npm-debug.log*
+.vite/
+.eslintcache
+
+# Biến môi trường
+.env
+.env.*
+!.env.example
+
+# Hệ điều hành / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
