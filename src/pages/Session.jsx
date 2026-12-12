@@ -5,7 +5,12 @@ import {
   ArrowRight,
   CalendarDays,
   ChevronLeft,
+  Cloud,
+  CloudOff,
   Copy,
+  LogOut,
+  RefreshCw,
+  UserPlus,
   Crown,
   Layers,
   MoreHorizontal,
@@ -17,11 +22,13 @@ import {
   Trash2,
   Wallet,
 } from 'lucide-react'
-import { useSession, useStore, useToast } from '../store'
+import { useSession, useStore, useSync, useToast } from '../store'
 import { Avatar, Button, Confirm, Label, Segmented, Sheet } from '../components/ui'
 import RoundSheet from '../features/RoundSheet'
 import SessionForm from '../features/SessionForm'
 import ShareSheet from '../features/ShareSheet'
+import InviteSheet from '../features/InviteSheet'
+import { myUid } from '../lib/cloud'
 import { POS_LABEL, positionKey, roundHeadline, sessionStats, sessionTotals, settle } from '../lib/scoring'
 import { afterSheets } from '../lib/backstack'
 import { cx, fmtDate, fmtTime, haptic, money, todayISO, tone, uid, vnd } from '../lib/utils'
@@ -300,6 +307,10 @@ export default function SessionPage() {
   const [editSession, setEditSession] = useState(false)
   const [confirmDel, setConfirmDel] = useState(false)
   const [share, setShare] = useState(false)
+  const [invite, setInvite] = useState(false)
+  const online = useSync((s) => s.online)
+  const pending = useSync((s) => s.pending[id])
+  const authed = useSync((s) => s.authed)
 
   const calc = useMemo(() => (session ? sessionTotals(session) : null), [session])
 
@@ -316,6 +327,22 @@ export default function SessionPage() {
     )
   }
 
+  if (session.loading) {
+    return (
+      <div className="mx-auto grid min-h-dvh max-w-lg place-items-center p-6 text-center">
+        <div>
+          <RefreshCw size={28} className="mx-auto animate-spin text-gold" />
+          <p className="mt-4 font-semibold">Đang tải phiên…</p>
+          <p className="mt-1 text-sm text-white/50">{online ? 'Chờ chút nhé' : 'Bạn đang offline, cần có mạng để tải lần đầu'}</p>
+          <Button variant="ghost" className="mx-auto mt-6" onClick={() => nav('/', { replace: true })}>
+            Về trang chủ
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
+  const isOwner = !session.owner || session.owner === myUid()
   const { totals, history } = calc
   const { players } = session
   const ranked = [...players].sort((a, b) => totals[b.id] - totals[a.id])
@@ -340,6 +367,15 @@ export default function SessionPage() {
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-lg leading-tight font-bold">{session.name}</h1>
           </div>
+ <span
+            title={!online ? 'Offline – sẽ tự đồng bộ khi có mạng' : !authed || pending ? 'Đang đồng bộ…' : 'Đã đồng bộ'}
+            className={cx('grid size-8 place-items-center', !online ? 'text-lose' : !authed || pending ? 'text-gold' : 'text-win/80')}
+          >
+            {!online ? <CloudOff size={18} /> : !authed || pending ? <RefreshCw size={16} className="animate-spin" /> : <Cloud size={18} />}
+          </span>
+          <button onClick={() => setInvite(true)} aria-label="Mời" className="press grid size-10 place-items-center rounded-xl bg-white/7">
+            <UserPlus size={19} />
+          </button>
           <button onClick={() => setMenu(true)} aria-label="Tùy chọn" className="press grid size-10 place-items-center rounded-xl bg-white/7">
             <MoreHorizontal size={20} />
           </button>
@@ -451,10 +487,16 @@ export default function SessionPage() {
       <Sheet open={menu} onClose={() => setMenu(false)} title="Tùy chọn phiên">
         <div className="space-y-2 pb-2">
           {[
+            [UserPlus, `Mời người khác · mã ${session.code || ''}`, () => afterSheets(() => setInvite(true))],
             [Pencil, 'Sửa tên, ngày, người chơi, mức tiền', () => afterSheets(() => setEditSession(true))],
             [Share2, 'Chia sẻ kết quả', () => afterSheets(doShare)],
             [
-              Copy,
+              Cloud,
+  CloudOff,
+  Copy,
+  LogOut,
+  RefreshCw,
+  UserPlus,
               'Tạo phiên mới cùng người chơi',
               () => {
                 const nid = useStore.getState().createSession({
@@ -470,7 +512,9 @@ export default function SessionPage() {
                 })
               },
             ],
-            [Trash2, 'Xóa phiên này', () => afterSheets(() => setConfirmDel(true)), true],
+            isOwner
+              ? [Trash2, 'Xóa phiên này (xóa với mọi người)', () => afterSheets(() => setConfirmDel(true)), true]
+              : [LogOut, 'Rời phiên (chỉ xóa trên máy này)', () => afterSheets(() => setConfirmDel(true)), true],
           ].map(([Icon, label, fn, danger]) => (
             <button
               key={label}
@@ -501,18 +545,24 @@ export default function SessionPage() {
         }}
       />
 
+      <InviteSheet open={invite} onClose={() => setInvite(false)} session={session} />
       <ShareSheet open={share} onClose={() => setShare(false)} title={session.name} text={shareText(session, totals)} />
 
       <Confirm
         open={confirmDel}
         onClose={() => setConfirmDel(false)}
-        title="Xóa phiên chơi?"
-        message={`“${session.name}” cùng ${session.rounds.length} ván sẽ bị xóa.`}
+        title={isOwner ? 'Xóa phiên chơi?' : 'Rời phiên chơi?'}
+        confirmText={isOwner ? 'Xóa' : 'Rời phiên'}
+        message={
+          isOwner
+            ? `“${session.name}” cùng ${session.rounds.length} ván sẽ bị xóa, kể cả trên máy những người được mời.`
+            : `Phiên sẽ biến mất khỏi máy này. Muốn vào lại thì nhập mã ${session.code}.`
+        }
         onConfirm={() => {
           afterSheets(() => {
-            const { session: s, index } = deleteSession(session.id)
+            const { session: s, index, owner } = deleteSession(session.id)
             nav('/', { replace: true })
-            toast('Đã xóa phiên', { label: 'Hoàn tác', run: () => restoreSession(s, index) })
+            toast(owner ? 'Đã xóa phiên' : 'Đã rời phiên', { label: 'Hoàn tác', run: () => restoreSession(s, index, owner) })
           })
         }}
       />

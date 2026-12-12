@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { DEFAULT_RATES, normalizeRates, withBuiltinUTypes } from './lib/scoring'
 import { uid } from './lib/utils'
+import * as cloud from './lib/cloud'
 
 const touch = (s) => ({ ...s, updatedAt: Date.now() })
 
@@ -9,6 +10,8 @@ function mergeRecent(names, recent) {
   const all = [...names.map((n) => n.trim()).filter(Boolean), ...recent]
   return [...new Map(all.map((n) => [n.toLowerCase(), n])).values()].slice(0, 16)
 }
+
+const byId = (get, id) => get().sessions.find((s) => s.id === id)
 
 export const useStore = create(
   persist(
@@ -27,6 +30,9 @@ export const useStore = create(
           players: players.map((p, i) => ({ id: uid(), name: p.name.trim(), color: i })),
           rates: normalizeRates(structuredClone(rates)),
           rounds: [],
+          code: cloud.newCode(),
+          owner: cloud.myUid() || null,
+          uploaded: false, // useCloudSync sẽ đẩy lên
         }
         set((st) => ({
           sessions: [s, ...st.sessions],
@@ -42,39 +48,76 @@ export const useStore = create(
             ? mergeRecent(patch.players.map((p) => p.name), st.recentPlayers)
             : st.recentPlayers,
         }))
+        const s = byId(get, id)
+        if (s?.uploaded) cloud.pushMeta(s)
       },
 
+      /** Xóa khỏi máy; nếu là chủ phiên thì xóa luôn trên mây */
       deleteSession(id) {
         const st = get()
         const index = st.sessions.findIndex((s) => s.id === id)
         const session = st.sessions[index]
         set({ sessions: st.sessions.filter((s) => s.id !== id) })
-        return { session, index }
+        const owner = session && (!session.owner || session.owner === cloud.myUid())
+        if (owner && session.uploaded) cloud.deleteSessionCloud(id)
+        return { session, index, owner }
       },
 
-      restoreSession(session, index) {
+      restoreSession(session, index, owner) {
+        const s = owner ? { ...session, uploaded: false } : session
         set((st) => {
           const arr = [...st.sessions]
-          arr.splice(Math.min(index, arr.length), 0, session)
+          arr.splice(Math.min(index, arr.length), 0, s)
           return { sessions: arr }
         })
       },
 
+      /** Thêm phiên của người khác (qua mã/link), dữ liệu sẽ được tải về */
+      joinSession(sid) {
+        if (byId(get, sid)) return
+        const placeholder = {
+          id: sid,
+          name: 'Đang tải phiên…',
+          date: '',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          players: [],
+          rates: normalizeRates(get().defaultRates),
+          rounds: [],
+          uploaded: true,
+          loading: true,
+          joined: true,
+        }
+        set((st) => ({ sessions: [placeholder, ...st.sessions] }))
+      },
+
+      /** Dữ liệu từ mây đổ về (không đẩy ngược lên) */
+      applyRemote(sid, patch) {
+        set((st) => ({ sessions: st.sessions.map((s) => (s.id === sid ? { ...s, ...patch } : s)) }))
+      },
+
+      removeLocal(sid) {
+        set((st) => ({ sessions: st.sessions.filter((s) => s.id !== sid) }))
+      },
+
       saveRound(sid, round) {
+        let saved
         set((st) => ({
           sessions: st.sessions.map((s) => {
             if (s.id !== sid) return s
             const exists = s.rounds.some((r) => r.id === round.id)
-            const rounds = exists
-              ? s.rounds.map((r) => (r.id === round.id ? { ...round, editedAt: Date.now() } : r))
-              : [...s.rounds, { ...round, id: round.id || uid(), createdAt: Date.now() }]
+            saved = exists
+              ? { ...round, editedAt: Date.now() }
+              : { ...round, id: round.id || uid(), createdAt: Date.now() }
+            const rounds = exists ? s.rounds.map((r) => (r.id === round.id ? saved : r)) : [...s.rounds, saved]
             return touch({ ...s, rounds })
           }),
         }))
+        if (byId(get, sid)?.uploaded) cloud.pushRound(sid, saved)
       },
 
       deleteRound(sid, rid) {
-        const s = get().sessions.find((x) => x.id === sid)
+        const s = byId(get, sid)
         const index = s.rounds.findIndex((r) => r.id === rid)
         const round = s.rounds[index]
         set((st) => ({
@@ -82,6 +125,7 @@ export const useStore = create(
             x.id === sid ? touch({ ...x, rounds: x.rounds.filter((r) => r.id !== rid) }) : x,
           ),
         }))
+        if (s.uploaded) cloud.removeRound(sid, rid)
         return { round, index }
       },
 
@@ -94,6 +138,11 @@ export const useStore = create(
             return touch({ ...x, rounds })
           }),
         }))
+        if (byId(get, sid)?.uploaded) cloud.pushRound(sid, round)
+      },
+
+      markUploaded(sid, patch = {}) {
+        set((st) => ({ sessions: st.sessions.map((s) => (s.id === sid ? { ...s, ...patch, uploaded: true } : s)) }))
       },
 
       setDefaultRates(rates) {
@@ -104,10 +153,12 @@ export const useStore = create(
         if (!data || !Array.isArray(data.sessions)) throw new Error('File không hợp lệ')
         set((st) => {
           const map = new Map(st.sessions.map((s) => [s.id, s]))
-          data.sessions.forEach((s) => map.set(s.id, { ...s, rates: normalizeRates(s.rates) }))
+          data.sessions.forEach((s) =>
+            map.set(s.id, { ...s, rates: withBuiltinUTypes(s.rates), uploaded: false, loading: false }),
+          )
           return {
             sessions: [...map.values()].sort((a, b) => b.createdAt - a.createdAt),
-            defaultRates: data.defaultRates ? normalizeRates(data.defaultRates) : st.defaultRates,
+            defaultRates: data.defaultRates ? withBuiltinUTypes(data.defaultRates) : st.defaultRates,
           }
         })
       },
@@ -128,13 +179,25 @@ export const useStore = create(
 
 export const useSession = (id) => useStore((s) => s.sessions.find((x) => x.id === id))
 
+// Trạng thái đồng bộ (không lưu)
+export const useSync = create((set) => ({
+  online: typeof navigator === 'undefined' ? true : navigator.onLine,
+  authed: false,
+  pending: {},
+  setPending: (sid, v) => set((s) => (s.pending[sid] === v ? s : { pending: { ...s.pending, [sid]: v } })),
+}))
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => useSync.setState({ online: true }))
+  window.addEventListener('offline', () => useSync.setState({ online: false }))
+}
+
 // Toast
 export const useToast = create((set) => ({
   toast: null,
   show(message, action) {
     const id = Math.random()
     set({ toast: { id, message, action } })
-    setTimeout(() => set((s) => (s.toast?.id === id ? { toast: null } : s)), action ? 5000 : 2200)
+    setTimeout(() => set((s) => (s.toast?.id === id ? { toast: null } : s)), action ? 5000 : 2600)
   },
   hide: () => set({ toast: null }),
 }))

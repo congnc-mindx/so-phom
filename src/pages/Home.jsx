@@ -1,13 +1,14 @@
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { CalendarDays, Download, Plus, Settings2, Upload } from 'lucide-react'
+import { CalendarDays, Download, KeyRound, Plus, Settings2, Upload } from 'lucide-react'
 import { useStore, useToast } from '../store'
 import { Avatar, Button, Label, Sheet } from '../components/ui'
 import SessionForm from '../features/SessionForm'
 import RatesEditor from '../features/RatesEditor'
 import { sessionTotals } from '../lib/scoring'
 import { afterSheets } from '../lib/backstack'
+import { lookupCode } from '../lib/cloud'
 import { cx, download, fmtDate, money, tone } from '../lib/utils'
 
 function Logo() {
@@ -48,9 +49,10 @@ function SessionCard({ s, onOpen, i }) {
     >
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[17px] font-bold">{s.name}</div>
+          <div className={cx('truncate text-[17px] font-bold', s.loading && 'animate-pulse text-white/60')}>{s.name}</div>
           <div className="mt-0.5 flex items-center gap-1.5 text-xs text-white/50">
-            <CalendarDays size={13} /> {fmtDate(s.date)}
+            <CalendarDays size={13} /> {s.loading ? 'Cần có mạng để tải lần đầu' : fmtDate(s.date)}
+            {s.joined && !s.loading && <span className="ml-1 rounded-full bg-white/8 px-1.5 py-px text-[10px] font-semibold">Được mời</span>}
           </div>
         </div>
         <div className="rounded-full bg-white/7 px-2.5 py-1 text-xs font-bold text-white/70">
@@ -80,6 +82,34 @@ export default function Home() {
   const toast = useToast((s) => s.show)
   const [creating, setCreating] = useState(false)
   const [settings, setSettings] = useState(false)
+  const [joining, setJoining] = useState(false)
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const joinSession = useStore((s) => s.joinSession)
+
+  const doJoin = async () => {
+    const c = code.trim().toUpperCase()
+    if (c.length !== 6) return
+    setBusy(true)
+    try {
+      const sid = await Promise.race([
+        lookupCode(c),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 10000)),
+      ])
+      if (!sid) {
+        toast('Mã không đúng, kiểm tra lại nhé')
+        return
+      }
+      joinSession(sid)
+      setJoining(false)
+      setCode('')
+      afterSheets(() => nav(`/s/${sid}`))
+    } catch {
+      toast('Không kết nối được, cần có mạng để vào phiên')
+    } finally {
+      setBusy(false)
+    }
+  }
   const fileRef = useRef(null)
 
   const totalRounds = sessions.reduce((a, s) => a + s.rounds.length, 0)
@@ -149,9 +179,14 @@ export default function Home() {
 
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 bg-gradient-to-t from-ink via-ink/90 to-transparent pt-10">
         <div className="pointer-events-auto mx-auto max-w-lg px-4 pb-safe">
-          <Button className="h-15 w-full text-base" onClick={() => setCreating(true)}>
-            <Plus size={20} strokeWidth={2.6} /> Tạo phiên chơi mới
-          </Button>
+          <div className="flex gap-2.5">
+            <Button variant="ghost" className="h-15 shrink-0 px-4 text-[15px] backdrop-blur" onClick={() => setJoining(true)}>
+              <KeyRound size={19} /> Nhập mã
+            </Button>
+            <Button className="h-15 flex-1 text-base" onClick={() => setCreating(true)}>
+              <Plus size={20} strokeWidth={2.6} /> Tạo phiên mới
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -164,6 +199,23 @@ export default function Home() {
           afterSheets(() => nav(`/s/${id}`))
         }}
       />
+
+      <Sheet open={joining} onClose={() => setJoining(false)} title="Vào phiên bằng mã" subtitle="Nhập mã 6 ký tự người tạo phiên gửi cho bạn">
+        <input
+          autoFocus
+          value={code}
+          onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
+          onKeyDown={(e) => e.key === 'Enter' && doJoin()}
+          placeholder="VD: K7M2QX"
+          autoCapitalize="characters"
+          autoComplete="off"
+          className="field tnum text-center text-3xl font-extrabold tracking-[.4em] uppercase placeholder:text-lg placeholder:font-medium placeholder:tracking-normal"
+        />
+        <Button className="mt-4 w-full" disabled={code.length !== 6 || busy} onClick={doJoin}>
+          {busy ? 'Đang tìm phiên…' : 'Vào phiên'}
+        </Button>
+        <p className="mt-3 pb-2 text-center text-xs text-white/40">Hoặc chỉ cần mở link mời / quét mã QR</p>
+      </Sheet>
 
       <Sheet open={settings} onClose={() => setSettings(false)} tall title="Cài đặt" subtitle="Mức tiền mặc định cho phiên mới">
         <RatesEditor rates={defaultRates} onChange={setDefaultRates} />
@@ -186,7 +238,7 @@ export default function Home() {
           <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={onImport} />
         </div>
         <p className="mt-3 text-xs text-white/40">
-          Dữ liệu lưu ngay trên máy này, dùng được cả khi không có mạng. Thêm vào màn hình chính để dùng như app.
+          Dữ liệu được lưu trên máy và tự đồng bộ lên mây (Firebase), không mất khi đổi máy nếu bạn giữ link mời. Không có mạng vẫn ghi được, có mạng sẽ tự đồng bộ.
         </p>
         <div className="mt-6 text-center text-xs text-white/30">Sổ Phỏm v1.0</div>
       </Sheet>

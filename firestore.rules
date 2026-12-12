@@ -1,0 +1,32 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Phiên chơi: ai có link (biết id) và đã đăng nhập ẩn danh thì xem & ghi được
+    match /sessions/{sid} {
+      allow get: if request.auth != null;
+      allow list: if false;
+      allow create: if request.auth != null
+        && request.resource.data.owner == request.auth.uid;
+      allow update: if request.auth != null
+        && request.resource.data.owner == resource.data.owner;
+      allow delete: if request.auth != null
+        && resource.data.owner == request.auth.uid;
+
+      match /rounds/{rid} {
+        allow read, delete: if request.auth != null;
+        allow create, update: if request.auth != null
+          && request.resource.data.size() < 60;
+      }
+    }
+
+    // Mã mời 6 ký tự -> id phiên. Chỉ tạo mới, không sửa/xóa, không liệt kê
+    match /codes/{code} {
+      allow get: if request.auth != null;
+      allow list: if false;
+      allow create: if request.auth != null
+        && request.resource.data.sid is string;
+      allow update, delete: if false;
+    }
+  }
+}
