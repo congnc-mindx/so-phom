@@ -319,6 +319,7 @@ export default function RoundSheet({ open, onClose, session, round, roundNo, onS
                 </button>
               ))}
             </div>
+            {uType.desc && <p className="mt-2 text-xs text-white/50">{uType.desc}</p>}
 
             <div className="card mt-4 px-4 py-1">
               <Switch

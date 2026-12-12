@@ -21,6 +21,7 @@ import { useSession, useStore, useToast } from '../store'
 import { Avatar, Button, Confirm, Label, Segmented, Sheet } from '../components/ui'
 import RoundSheet from '../features/RoundSheet'
 import SessionForm from '../features/SessionForm'
+import ShareSheet from '../features/ShareSheet'
 import { POS_LABEL, positionKey, roundHeadline, sessionStats, sessionTotals, settle } from '../lib/scoring'
 import { afterSheets } from '../lib/backstack'
 import { cx, fmtDate, fmtTime, haptic, money, todayISO, tone, uid, vnd } from '../lib/utils'
@@ -298,6 +299,7 @@ export default function SessionPage() {
   const [menu, setMenu] = useState(false)
   const [editSession, setEditSession] = useState(false)
   const [confirmDel, setConfirmDel] = useState(false)
+  const [share, setShare] = useState(false)
 
   const calc = useMemo(() => (session ? sessionTotals(session) : null), [session])
 
@@ -325,18 +327,7 @@ export default function SessionPage() {
   })
   const editingNo = editing?.round ? session.rounds.findIndex((r) => r.id === editing.round.id) + 1 : session.rounds.length + 1
 
-  const doShare = async () => {
-    const text = shareText(session, totals)
-    try {
-      if (navigator.share) await navigator.share({ title: session.name, text })
-      else {
-        await navigator.clipboard.writeText(text)
-        toast('Đã sao chép kết quả')
-      }
-    } catch {
-      /* người dùng hủy */
-    }
-  }
+  const doShare = () => setShare(true)
 
   return (
     <div className="mx-auto min-h-dvh max-w-lg px-4 pb-36">
@@ -509,6 +500,8 @@ export default function SessionPage() {
           toast('Đã lưu')
         }}
       />
+
+      <ShareSheet open={share} onClose={() => setShare(false)} title={session.name} text={shareText(session, totals)} />
 
       <Confirm
         open={confirmDel}

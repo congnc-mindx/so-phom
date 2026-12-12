@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from 'lucide-react'
-import { Label, Stepper, Switch } from '../components/ui'
+import { Label, Stepper } from '../components/ui'
 import { uid } from '../lib/utils'
 
 function Row({ label, hint, children }) {
@@ -36,12 +36,6 @@ export default function RatesEditor({ rates, onChange, playerCount = 4 }) {
         <Row label="Móm" hint="Không có phỏm nào">
           <Stepper value={rates.mom} onChange={(v) => set({ mom: v })} />
         </Row>
-        <Switch
-          checked={rates.lastIsBet}
-          onChange={(v) => set({ lastIsBet: v })}
-          label="Người về cuối luôn là Bét"
-          hint="Bàn 2–3 người, không ai móm: người cuối trả mức Bét"
-        />
       </div>
 
       <Label>Ăn chốt (người bị ăn trả)</Label>
@@ -57,7 +51,7 @@ export default function RatesEditor({ rates, onChange, playerCount = 4 }) {
         right={
           <button
             className="press flex items-center gap-1 rounded-full bg-white/8 px-3 py-1 text-xs font-semibold"
-            onClick={() => set({ uTypes: [...rates.uTypes, { id: uid(), name: 'Ù mới', amount: 20 }] })}
+            onClick={() => set({ uTypes: [...rates.uTypes, { id: uid(), name: 'Ù kiểu mới', amount: 20, desc: '' }] })}
           >
             <Plus size={14} /> Thêm kiểu ù
           </button>
@@ -85,8 +79,9 @@ export default function RatesEditor({ rates, onChange, playerCount = 4 }) {
                 </button>
               )}
             </div>
-            <div className="mt-0.5 text-xs text-white/45">
-              Đền: 1 người trả {t.amount * others}k (= {t.amount}k × {others} người)
+            {t.desc && <div className="mt-0.5 text-xs text-white/55">{t.desc}</div>}
+            <div className="mt-0.5 text-xs text-white/35">
+              Mỗi người trả {t.amount}k · Nếu đền: 1 người trả {t.amount * others}k
             </div>
           </div>
         ))}

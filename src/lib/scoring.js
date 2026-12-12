@@ -8,10 +8,23 @@ export const DEFAULT_RATES = {
   lastIsBet: true, // bàn < 4 người & không ai móm: người về cuối tính là Bét
   chot: [5, 10, 15],
   uTypes: [
-    { id: 'thuong', name: 'Ù thường', amount: 20 },
-    { id: 'khan', name: 'Ù khan', amount: 40 },
-    { id: 'tron', name: 'Ù tròn', amount: 40 },
+    { id: 'thuong', name: 'Ù thường', amount: 20, desc: '9 lá trên tay xếp đủ 3 phỏm, không còn rác' },
+    { id: 'khan', name: 'Ù khan', amount: 40, desc: 'Bài chia ra không có đôi, cạ nào, hạ luôn' },
+    { id: 'tron', name: 'Ù tròn (10 lá)', amount: 40, desc: 'Ù khi trên tay có 10 lá, tất cả đều vào phỏm' },
+    { id: 'xuong', name: 'Ù xuông', amount: 40, desc: 'Ù mà không ăn cây nào của ai, tự bốc đủ 3 phỏm (luật nhiều nhóm)' },
   ],
+}
+
+/** Bổ sung các kiểu ù mặc định còn thiếu (giữ nguyên giá người dùng đã đặt) */
+export function withBuiltinUTypes(rates) {
+  const r = normalizeRates(rates)
+  const have = new Set(r.uTypes.map((t) => t.id))
+  const uTypes = r.uTypes.map((t) => {
+    const b = DEFAULT_RATES.uTypes.find((x) => x.id === t.id)
+    return b && !t.desc ? { ...t, desc: b.desc } : t
+  })
+  DEFAULT_RATES.uTypes.forEach((b) => !have.has(b.id) && uTypes.push(structuredClone(b)))
+  return { ...r, uTypes }
 }
 
 export const POS_LABEL = { nhat: 'Nhất', nhi: 'Nhì', ba: 'Ba', bet: 'Bét', mom: 'Móm' }

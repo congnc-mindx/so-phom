@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ChevronDown, Plus, X } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Avatar, Button, Label, Sheet } from '../components/ui'
 import RatesEditor from './RatesEditor'
@@ -29,7 +29,9 @@ export default function SessionForm({ open, onClose, session, onSubmit }) {
     if (session) {
       setName(session.name)
       setDate(session.date)
-      setPlayers(session.players.map((p) => ({ ...p })))
+      const ps = session.players.map((p) => ({ ...p }))
+      for (let c = 0; ps.length < 4; c++) if (!ps.some((p) => p.color === c)) ps.push({ name: '', color: c })
+      setPlayers(ps)
       setRates(session.rates)
     } else {
       setName(defaultName())
@@ -41,25 +43,16 @@ export default function SessionForm({ open, onClose, session, onSubmit }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
-  const used = new Set()
-  session?.rounds.forEach((r) => {
-    ;[...(r.order || []), ...(r.mom || []), r.uBy, r.denBy].forEach((x) => x && used.add(x))
-    r.chots?.forEach((c) => (used.add(c.eater), used.add(c.victim)))
-    r.extras?.forEach((e) => (used.add(e.from), used.add(e.to)))
-  })
-
   const filled = players.filter((p) => p.name.trim())
   const names = filled.map((p) => p.name.trim().toLowerCase())
   const dup = names.length !== new Set(names).size
-  const valid = filled.length >= 2 && !dup && players.every((p) => p.name.trim() || !p.id)
+  const valid = filled.length === 4 && !dup
 
   const setP = (i, v) => setPlayers((ps) => ps.map((p, j) => (j === i ? { ...p, name: v } : p)))
-  const freeColor = () => [0, 1, 2, 3, 4].find((c) => !players.some((p) => p.color === c)) ?? 0
   const fillRecent = (n) => {
     haptic()
     const i = players.findIndex((p) => !p.name.trim())
     if (i >= 0) setP(i, n)
-    else if (players.length < 4) setPlayers([...players, { name: n, color: freeColor() }])
   }
   const available = recent.filter((n) => !names.includes(n.toLowerCase()))
 
@@ -77,7 +70,7 @@ export default function SessionForm({ open, onClose, session, onSubmit }) {
       subtitle={isEdit ? 'Đổi tên, ngày, người chơi, mức tiền' : 'Đặt tên, chọn ngày và người chơi'}
       footer={
         <Button className="w-full" disabled={!valid} onClick={submit}>
-          {isEdit ? 'Lưu thay đổi' : 'Bắt đầu chơi'}
+          {filled.length < 4 ? `Nhập đủ 4 người chơi (${filled.length}/4)` : isEdit ? 'Lưu thay đổi' : 'Bắt đầu chơi'}
         </Button>
       }
     >
@@ -87,51 +80,23 @@ export default function SessionForm({ open, onClose, session, onSubmit }) {
       <Label>Ngày chơi</Label>
       <input type="date" className="field" value={date} onChange={(e) => setDate(e.target.value)} />
 
-      <Label right={<span className="text-xs text-white/40">{filled.length}/4 · theo thứ tự ngồi</span>}>
-        Người chơi
-      </Label>
+      <Label right={<span className="text-xs text-white/40">{filled.length}/4</span>}>Người chơi</Label>
+      <p className="-mt-1 mb-2.5 text-xs text-white/45">
+        Nhập theo thứ tự đánh: người sau ăn bài của người trước (người 1 ăn của người 4).
+      </p>
       <div className="space-y-2">
-        <AnimatePresence initial={false}>
-          {players.map((p, i) => {
-            const locked = p.id && used.has(p.id)
-            return (
-              <motion.div
-                key={p.id || `n${p.color}`}
-                layout
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                className="flex items-center gap-2.5"
-              >
-                <Avatar player={{ ...p, name: p.name || String(i + 1) }} size={40} />
-                <input
-                  className="field flex-1"
-                  value={p.name}
-                  onChange={(e) => setP(i, e.target.value)}
-                  placeholder={`Người chơi ${i + 1}`}
-                  enterKeyHint="next"
-                />
-                {players.length > 2 && !locked && (
-                  <button
-                    className="press grid size-10 place-items-center rounded-xl bg-white/6 text-white/50"
-                    onClick={() => setPlayers(players.filter((_, j) => j !== i))}
-                    aria-label="Bỏ người chơi"
-                  >
-                    <X size={18} />
-                  </button>
-                )}
-              </motion.div>
-            )
-          })}
-        </AnimatePresence>
-        {players.length < 4 && (
-          <button
-            className="press flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 text-sm font-semibold text-white/60"
-            onClick={() => setPlayers([...players, { name: '', color: freeColor() }])}
-          >
-            <Plus size={16} /> Thêm người chơi
-          </button>
-        )}
+        {players.map((p, i) => (
+          <div key={p.id || `n${i}`} className="flex items-center gap-2.5">
+            <Avatar player={{ ...p, name: p.name || String(i + 1) }} size={40} />
+            <input
+              className="field flex-1"
+              value={p.name}
+              onChange={(e) => setP(i, e.target.value)}
+              placeholder={`Người chơi ${i + 1}`}
+              enterKeyHint={i < 3 ? 'next' : 'done'}
+            />
+          </div>
+        ))}
       </div>
       {dup && <p className="mt-2 text-sm text-lose">Tên người chơi bị trùng</p>}
 
@@ -167,7 +132,7 @@ export default function SessionForm({ open, onClose, session, onSubmit }) {
       <AnimatePresence initial={false}>
         {showRates && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-            <RatesEditor rates={rates} onChange={setRates} playerCount={Math.max(2, filled.length)} />
+            <RatesEditor rates={rates} onChange={setRates} playerCount={4} />
             {isEdit && <p className="mt-2 text-xs text-gold/80">Đổi mức tiền sẽ tính lại toàn bộ các ván của phiên này.</p>}
           </motion.div>
         )}

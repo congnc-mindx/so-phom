@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { DEFAULT_RATES, normalizeRates } from './lib/scoring'
+import { DEFAULT_RATES, normalizeRates, withBuiltinUTypes } from './lib/scoring'
 import { uid } from './lib/utils'
 
 const touch = (s) => ({ ...s, updatedAt: Date.now() })
@@ -112,7 +112,17 @@ export const useStore = create(
         })
       },
     }),
-    { name: 'so-phom-v1', version: 1 },
+    {
+      name: 'so-phom-v1',
+      version: 2,
+      migrate(state, version) {
+        if (version < 2 && state) {
+          state.defaultRates = withBuiltinUTypes(state.defaultRates)
+          state.sessions = (state.sessions || []).map((s) => ({ ...s, rates: withBuiltinUTypes(s.rates) }))
+        }
+        return state
+      },
+    },
   ),
 )
 
