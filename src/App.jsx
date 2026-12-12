@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { Component, useEffect } from 'react'
 import { HashRouter, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import { MotionConfig } from 'motion/react'
 import Home from './pages/Home'
@@ -22,9 +22,38 @@ function Sync() {
   return null
 }
 
+class ErrorBoundary extends Component {
+  state = { error: null }
+  static getDerivedStateFromError(error) {
+    return { error }
+  }
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <div className="mx-auto grid min-h-dvh max-w-lg place-items-center p-6 text-center">
+        <div>
+          <div className="text-4xl">😵</div>
+          <p className="mt-3 font-bold">Có lỗi xảy ra</p>
+          <p className="mt-1 text-xs break-all text-white/40">{String(this.state.error?.message || this.state.error)}</p>
+          <button
+            className="mt-5 rounded-2xl bg-gold px-5 py-3 font-bold text-ink"
+            onClick={() => {
+              location.hash = '#/'
+              location.reload()
+            }}
+          >
+            Về trang chủ
+          </button>
+        </div>
+      </div>
+    )
+  }
+}
+
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
+      <ErrorBoundary>
       <HashRouter>
         <Sync />
         <Routes>
@@ -34,6 +63,7 @@ export default function App() {
           <Route path="*" element={<Home />} />
         </Routes>
       </HashRouter>
+      </ErrorBoundary>
       <Toast />
     </MotionConfig>
   )

@@ -491,12 +491,7 @@ export default function SessionPage() {
             [Pencil, 'Sửa tên, ngày, người chơi, mức tiền', () => afterSheets(() => setEditSession(true))],
             [Share2, 'Chia sẻ kết quả', () => afterSheets(doShare)],
             [
-              Cloud,
-  CloudOff,
-  Copy,
-  LogOut,
-  RefreshCw,
-  UserPlus,
+              Copy,
               'Tạo phiên mới cùng người chơi',
               () => {
                 const nid = useStore.getState().createSession({
