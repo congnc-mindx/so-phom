@@ -7,17 +7,27 @@ export const PALETTE = [
   { bg: '#B6F36B', fg: '#142509' },
   { bg: '#D0A8FF', fg: '#1e0f33' },
   { bg: '#FFD166', fg: '#2b1d00' },
+  { bg: '#FF6FA8', fg: '#33061a' },
+  { bg: '#4FE3C1', fg: '#03261e' },
+  { bg: '#F7F1E3', fg: '#1a1a1a' },
+  { bg: '#8FA8FF', fg: '#0c1640' },
+  { bg: '#FFA94D', fg: '#2e1500' },
 ]
 
+/** cột lưới cho danh sách người chơi (tối đa 4 cột, quá thì xuống dòng) */
+export const playerCols = (n) => ({ gridTemplateColumns: `repeat(${Math.min(Math.max(n, 1), 4)}, minmax(0,1fr))` })
+
 export const cx = (...a) => a.filter(Boolean).join(' ')
+
+const num = (v) => (Math.round(Math.abs(v) * 10) / 10).toLocaleString('vi-VN')
 
 export function money(k, { sign = true } = {}) {
   if (!k) return '0'
   const s = k > 0 ? (sign ? '+' : '') : '−'
-  return `${s}${Math.abs(k)}k`
+  return `${s}${num(k)}k`
 }
 
-export const vnd = (k) => `${(Math.abs(k) * 1000).toLocaleString('vi-VN')}đ`
+export const vnd = (k) => `${Math.round(Math.abs(k) * 1000).toLocaleString('vi-VN')}đ`
 
 export const tone = (k) => (k > 0 ? 'text-win' : k < 0 ? 'text-lose' : 'text-white/45')
 

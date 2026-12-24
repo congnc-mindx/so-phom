@@ -6,11 +6,13 @@ import {
   POS_LABEL,
   computeRound,
   emptyRound,
+  gameOf,
   getUType,
   positionKey,
   validateRound,
 } from '../lib/scoring'
-import { cx, haptic, money, tone, uid } from '../lib/utils'
+import { cx, haptic, money, playerCols, tone, uid } from '../lib/utils'
+import GameBody, { initGameRound } from './GameBody'
 
 const POS_STYLE = {
   nhat: 'bg-gold text-ink',
@@ -64,11 +66,18 @@ function CycleChip({ players, value, onChange, exclude }) {
 
 export default function RoundSheet({ open, onClose, session, round, roundNo, onSave, onDelete }) {
   const { players, rates } = session
+  const game = gameOf(session)
   const ids = players.map((p) => p.id)
   const [d, setD] = useState(emptyRound())
 
   useEffect(() => {
-    if (open) setD(round ? structuredClone(round) : { ...emptyRound(), id: uid() })
+    if (open)
+      setD(
+        round
+          ? { ...emptyRound(), ...structuredClone(round) }
+          : { ...emptyRound(), ...(game !== 'phom' ? initGameRound(game, session) : {}), id: uid() },
+      )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, round])
 
   const { deltas, lines } = useMemo(() => computeRound(d, players, rates), [d, players, rates])
@@ -148,7 +157,9 @@ export default function RoundSheet({ open, onClose, session, round, roundNo, onS
     if (error) return
     haptic(15)
     const clean = { ...d }
-    if (clean.kind === 'u') {
+    if (clean.kind === 'pot' || clean.kind === 'chuong') {
+      // giữ nguyên
+    } else if (clean.kind === 'u') {
       clean.order = []
       clean.mom = []
       if (!clean.den) clean.denBy = null
@@ -171,7 +182,7 @@ export default function RoundSheet({ open, onClose, session, round, roundNo, onS
       subtitle={session.name}
       footer={
         <div>
-          <div className="mb-3 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${players.length}, minmax(0,1fr))` }}>
+          <div className="mb-3 grid gap-1.5" style={playerCols(players.length)}>
             {players.map((p) => (
               <div key={p.id} className="flex min-w-0 flex-col items-center rounded-xl bg-white/4 py-1.5">
                 <span className="w-full truncate px-1 text-center text-[11px] text-white/55">{p.name}</span>
@@ -199,6 +210,10 @@ export default function RoundSheet({ open, onClose, session, round, roundNo, onS
         </div>
       }
     >
+      {game !== 'phom' ? (
+        <GameBody game={game} d={d} setD={setD} session={session} />
+      ) : (
+      <>
       <Segmented
         value={d.kind}
         onChange={(kind) => setD((s) => ({ ...s, kind }))}
@@ -416,6 +431,9 @@ export default function RoundSheet({ open, onClose, session, round, roundNo, onS
           ))}
         </AnimatePresence>
       </div>
+
+      </>
+      )}
 
       {/* Khoản khác */}
       <Label

@@ -3,6 +3,7 @@ import { HashRouter, Route, Routes, useNavigate, useParams } from 'react-router-
 import { MotionConfig } from 'motion/react'
 import Home from './pages/Home'
 import SessionPage from './pages/Session'
+import Live from './pages/Live'
 import Toast from './components/Toast'
 import { useStore } from './store'
 import { useCloudSync } from './lib/useCloudSync'
@@ -60,6 +61,7 @@ export default function App() {
           <Route path="/" element={<Home />} />
           <Route path="/s/:id" element={<SessionPage />} />
           <Route path="/j/:sid" element={<Join />} />
+          <Route path="/xem/:sid" element={<Live />} />
           <Route path="*" element={<Home />} />
         </Routes>
       </HashRouter>

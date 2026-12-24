@@ -20,9 +20,10 @@ export const useStore = create(
       defaultRates: structuredClone(DEFAULT_RATES),
       recentPlayers: [],
 
-      createSession({ name, date, players, rates }) {
+      createSession({ game = 'phom', name, date, players, rates }) {
         const s = {
           id: uid(),
+          game,
           name: name.trim() || 'Phiên phỏm',
           date,
           createdAt: Date.now(),
@@ -184,7 +185,9 @@ export const useSync = create((set) => ({
   online: typeof navigator === 'undefined' ? true : navigator.onLine,
   authed: false,
   pending: {},
+  errors: {},
   setPending: (sid, v) => set((s) => (s.pending[sid] === v ? s : { pending: { ...s.pending, [sid]: v } })),
+  setError: (sid, v) => set((s) => (s.errors[sid] === v ? s : { errors: { ...s.errors, [sid]: v } })),
 }))
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => useSync.setState({ online: true }))

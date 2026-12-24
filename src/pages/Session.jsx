@@ -29,11 +29,12 @@ import SessionForm from '../features/SessionForm'
 import ShareSheet from '../features/ShareSheet'
 import InviteSheet from '../features/InviteSheet'
 import { myUid } from '../lib/cloud'
-import { POS_LABEL, positionKey, roundHeadline, sessionStats, sessionTotals, settle } from '../lib/scoring'
+import { GAMES, POS_LABEL, gameOf, genericStats, positionKey, roundHeadline, sessionStats, sessionTotals, settle } from '../lib/scoring'
+import LoadingSession from '../components/LoadingSession'
 import { afterSheets } from '../lib/backstack'
-import { cx, fmtDate, fmtTime, haptic, money, todayISO, tone, uid, vnd } from '../lib/utils'
+import { cx, fmtDate, fmtTime, haptic, money, playerCols, todayISO, tone, uid, vnd } from '../lib/utils'
 
-function AnimatedMoney({ value, className }) {
+export function AnimatedMoney({ value, className }) {
   return (
     <AnimatePresence mode="popLayout" initial={false}>
       <motion.span
@@ -50,19 +51,33 @@ function AnimatedMoney({ value, className }) {
   )
 }
 
-function RoundCard({ no, round, deltas, session, onOpen }) {
+export function RoundCard({ no, round, deltas, session, onOpen }) {
   const { players, rates } = session
   const isU = round.kind === 'u'
+  const isPot = round.kind === 'pot'
+  const isChuong = round.kind === 'chuong'
   const tags = []
+  if (isPot) tags.push(`gà ${Object.values(round.stakes || {}).reduce((a, v) => a + (Number(v) || 0), 0)}k`)
+  if (isChuong) {
+    const x = Object.entries(round.bets || {}).filter(([id, b]) => id !== round.dealer && b?.x2 && !b.skip).length
+    if (x) tags.push(`${x} bài ×${rates.bacay?.special || 2}`)
+  }
   if (isU && round.den) tags.push('Đền')
   if (round.chots?.length) tags.push(`${round.chots.length} chốt`)
   if (round.mom?.length) tags.push(`${round.mom.length} móm`)
   if (round.extras?.length) tags.push(`${round.extras.length} khoản khác`)
 
   const badge = (pid) => {
+    if (isPot) return round.winners?.includes(pid) ? 'Thắng' : Number(round.stakes?.[pid]) ? null : 'Nghỉ'
+    if (isChuong) {
+      if (pid === round.dealer) return 'Chương'
+      const b = round.bets?.[pid]
+      if (!b || b.skip) return 'Nghỉ'
+      return b.result === 'win' ? 'Thắng' : b.result === 'lose' ? 'Thua' : 'Hòa'
+    }
     if (isU) return pid === round.uBy ? 'Ù' : pid === round.denBy && round.den ? 'Đền' : null
     if (round.mom?.includes(pid)) return 'Móm'
-    const i = round.order.indexOf(pid)
+    const i = (round.order || []).indexOf(pid)
     if (i === 0) return 'Nhất'
     if (i > 0) return POS_LABEL[positionKey(i - 1, round.order.length - 1, round.mom.length, rates)]
     return null
@@ -82,7 +97,7 @@ function RoundCard({ no, round, deltas, session, onOpen }) {
         <div
           className={cx(
             'grid size-9 shrink-0 place-items-center rounded-xl text-sm font-extrabold',
-            isU ? 'bg-gold text-ink' : 'bg-white/8 text-cream',
+            isU || isPot ? 'bg-gold text-ink' : 'bg-white/8 text-cream',
           )}
         >
           {no}
@@ -99,7 +114,7 @@ function RoundCard({ no, round, deltas, session, onOpen }) {
           </div>
         </div>
       </div>
-      <div className="mt-2.5 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${players.length}, minmax(0,1fr))` }}>
+      <div className="mt-2.5 grid gap-1.5" style={playerCols(players.length)}>
         {players.map((p) => {
           const b = badge(p.id)
           return (
@@ -109,7 +124,7 @@ function RoundCard({ no, round, deltas, session, onOpen }) {
               <span
                 className={cx(
                   'mt-0.5 h-4 text-[10px] font-bold',
-                  b === 'Nhất' || b === 'Ù' ? 'text-gold' : b === 'Móm' || b === 'Đền' ? 'text-lose' : 'text-white/40',
+                  b === 'Nhất' || b === 'Ù' || b === 'Thắng' || b === 'Chương' ? 'text-gold' : b === 'Móm' || b === 'Đền' || b === 'Thua' ? 'text-lose' : 'text-white/40',
                 )}
               >
                 {b || ''}
@@ -122,7 +137,7 @@ function RoundCard({ no, round, deltas, session, onOpen }) {
   )
 }
 
-function TableView({ session, history, totals }) {
+export function TableView({ session, history, totals }) {
   const { players } = session
   if (!history.length) return <Empty />
   return (
@@ -175,17 +190,17 @@ function TableView({ session, history, totals }) {
   )
 }
 
-function Empty() {
+export function Empty({ hint = 'Bấm “Ghi ván 1” khi xong ván đầu tiên' } = {}) {
   return (
     <div className="card mt-2 px-6 py-10 text-center">
       <div className="text-4xl">🃏</div>
       <div className="mt-2 font-bold">Chưa có ván nào</div>
-      <div className="mt-1 text-sm text-white/50">Bấm “Ghi ván 1” khi xong ván đầu tiên</div>
+      <div className="mt-1 text-sm text-white/50">{hint}</div>
     </div>
   )
 }
 
-function shareText(session, totals) {
+export function shareText(session, totals) {
   const p = session.players
   const n = (id) => p.find((x) => x.id === id)?.name
   const rank = [...p].sort((a, b) => totals[b.id] - totals[a.id])
@@ -204,12 +219,19 @@ function shareText(session, totals) {
   return lines.join('\n')
 }
 
-function SummaryView({ session, totals, onShare }) {
+export function SummaryView({ session, totals, onShare }) {
   const { players } = session
-  const stats = useMemo(() => sessionStats(session), [session])
+  const game = gameOf(session)
+  const stats = useMemo(() => (game === 'phom' ? sessionStats(session) : genericStats(session)), [session, game])
   const tx = settle(totals)
   const n = (id) => players.find((p) => p.id === id)
-  const rows = [
+  const rows = game !== 'phom' ? [
+    ['win', 'Ván thắng'],
+    ['lose', 'Ván thua'],
+    ...(game === 'bacay' ? [['chuong', 'Làm chương']] : []),
+    ['best', 'Thắng đậm nhất'],
+    ['worst', 'Thua đậm nhất'],
+  ] : [
     ['nhat', 'Về nhất'],
     ['u', 'Ù'],
     ['bet', 'Về bét'],
@@ -264,7 +286,9 @@ function SummaryView({ session, totals, onShare }) {
           </thead>
           <tbody>
             {rows.map(([k, l]) => {
-              const max = Math.max(...players.map((p) => stats[p.id][k]))
+              const vals = players.map((p) => stats[p.id][k])
+              const max = k === 'worst' ? Math.min(...vals) : Math.max(...vals)
+              const isMoney = k === 'best' || k === 'worst'
               return (
                 <tr key={k} className="border-t border-line">
                   <td className="py-2 pl-3 text-xs text-white/55">{l}</td>
@@ -273,10 +297,10 @@ function SummaryView({ session, totals, onShare }) {
                       key={p.id}
                       className={cx(
                         'tnum text-center font-bold',
-                        stats[p.id][k] === 0 ? 'text-white/25' : stats[p.id][k] === max ? 'text-gold' : 'text-cream',
+                        stats[p.id][k] === 0 ? 'text-white/25' : stats[p.id][k] === max ? (k === 'worst' ? 'text-lose' : 'text-gold') : 'text-cream',
                       )}
                     >
-                      {stats[p.id][k]}
+                      {isMoney ? money(stats[p.id][k]) : stats[p.id][k]}
                     </td>
                   ))}
                 </tr>
@@ -327,20 +351,7 @@ export default function SessionPage() {
     )
   }
 
-  if (session.loading) {
-    return (
-      <div className="mx-auto grid min-h-dvh max-w-lg place-items-center p-6 text-center">
-        <div>
-          <RefreshCw size={28} className="mx-auto animate-spin text-gold" />
-          <p className="mt-4 font-semibold">Đang tải phiên…</p>
-          <p className="mt-1 text-sm text-white/50">{online ? 'Chờ chút nhé' : 'Bạn đang offline, cần có mạng để tải lần đầu'}</p>
-          <Button variant="ghost" className="mx-auto mt-6" onClick={() => nav('/', { replace: true })}>
-            Về trang chủ
-          </Button>
-        </div>
-      </div>
-    )
-  }
+  if (session.loading) return <LoadingSession sid={id} onHome={() => nav('/', { replace: true })} />
 
   const isOwner = !session.owner || session.owner === myUid()
   const { totals, history } = calc
@@ -348,7 +359,11 @@ export default function SessionPage() {
   const ranked = [...players].sort((a, b) => totals[b.id] - totals[a.id])
   const leaderId = session.rounds.length && totals[ranked[0].id] > 0 ? ranked[0].id : null
   const winsBy = Object.fromEntries(players.map((p) => [p.id, 0]))
-  session.rounds.forEach((r) => {
+  history.forEach(({ round: r, deltas }) => {
+    if (r.kind === 'pot' || r.kind === 'chuong') {
+      Object.entries(deltas).forEach(([id, v]) => v > 0 && id in winsBy && winsBy[id]++)
+      return
+    }
     const w = r.kind === 'u' ? r.uBy : r.order?.[0]
     if (w in winsBy) winsBy[w]++
   })
@@ -387,6 +402,8 @@ export default function SessionPage() {
           <CalendarDays size={13} /> {fmtDate(session.date)}
         </span>
         <span>·</span>
+        <span className="font-semibold text-gold/80">{GAMES[gameOf(session)].name}</span>
+        <span>·</span>
         <span>{session.players.map((p) => p.name).join(', ')}</span>
       </div>
 
@@ -412,7 +429,7 @@ export default function SessionPage() {
                 <AnimatedMoney value={totals[p.id]} />
               </div>
               <div className="mt-1.5 text-[11px] text-white/45">
-                Hạng {rank + 1} · Nhất/ù {winsBy[p.id]} ván
+                Hạng {rank + 1} · {gameOf(session) === 'phom' ? `Nhất/ù ${winsBy[p.id]} ván` : `Thắng ${winsBy[p.id]} ván`}
               </div>
             </motion.div>
           )
@@ -487,7 +504,7 @@ export default function SessionPage() {
       <Sheet open={menu} onClose={() => setMenu(false)} title="Tùy chọn phiên">
         <div className="space-y-2 pb-2">
           {[
-            [UserPlus, `Mời người khác · mã ${session.code || ''}`, () => afterSheets(() => setInvite(true))],
+            [UserPlus, `Chia sẻ / mời · mã ${session.code || ''}`, () => afterSheets(() => setInvite(true))],
             [Pencil, 'Sửa tên, ngày, người chơi, mức tiền', () => afterSheets(() => setEditSession(true))],
             [Share2, 'Chia sẻ kết quả', () => afterSheets(doShare)],
             [
@@ -495,6 +512,7 @@ export default function SessionPage() {
               'Tạo phiên mới cùng người chơi',
               () => {
                 const nid = useStore.getState().createSession({
+                  game: gameOf(session),
                   name: session.name,
                   date: todayISO(),
                   players: session.players,

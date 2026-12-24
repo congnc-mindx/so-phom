@@ -6,10 +6,10 @@ import { useStore, useToast } from '../store'
 import { Avatar, Button, Label, Sheet } from '../components/ui'
 import SessionForm from '../features/SessionForm'
 import RatesEditor from '../features/RatesEditor'
-import { sessionTotals } from '../lib/scoring'
+import { GAMES, gameOf, sessionTotals } from '../lib/scoring'
 import { afterSheets } from '../lib/backstack'
 import { lookupCode } from '../lib/cloud'
-import { cx, download, fmtDate, money, tone } from '../lib/utils'
+import { cx, download, fmtDate, money, playerCols, tone } from '../lib/utils'
 
 function Logo() {
   return (
@@ -55,11 +55,12 @@ function SessionCard({ s, onOpen, i }) {
             {s.joined && !s.loading && <span className="ml-1 rounded-full bg-white/8 px-1.5 py-px text-[10px] font-semibold">Được mời</span>}
           </div>
         </div>
-        <div className="rounded-full bg-white/7 px-2.5 py-1 text-xs font-bold text-white/70">
-          {s.rounds.length} ván
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <div className="rounded-full bg-white/7 px-2.5 py-1 text-xs font-bold text-white/70">{s.rounds.length} ván</div>
+          {!s.loading && <div className="text-[10px] font-bold tracking-wider text-gold/80 uppercase">{GAMES[gameOf(s)].name}</div>}
         </div>
       </div>
-      <div className="mt-3.5 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${s.players.length}, minmax(0,1fr))` }}>
+      <div className="mt-3.5 grid gap-1.5" style={playerCols(s.players.length)}>
         {s.players.map((p) => (
           <div key={p.id} className="flex min-w-0 flex-col items-center gap-1 rounded-xl bg-black/20 py-2">
             <Avatar player={p} size={28} ring={s.rounds.length > 0 && leader?.id === p.id && totals[p.id] > 0} />

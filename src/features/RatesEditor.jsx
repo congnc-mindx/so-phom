@@ -14,7 +14,53 @@ function Row({ label, hint, children }) {
   )
 }
 
-export default function RatesEditor({ rates, onChange, playerCount = 4 }) {
+function GameRates({ rates, set, game }) {
+  const r = rates[game]
+  const setG = (patch) => set({ [game]: { ...r, ...patch } })
+  if (game === 'bacay')
+    return (
+      <>
+        <Label>Ba cây</Label>
+        <div className="card px-4">
+          <Row label="Tiền cược mặc định" hint="Mỗi người cược với chương / tiền gà">
+            <Stepper value={r.bet} onChange={(v) => setG({ bet: v })} />
+          </Row>
+          <Row label="Hệ số bài đặc biệt" hint="Sáp, ba tiên… nhân tiền cược">
+            <Stepper value={r.special} step={1} min={1} suffix="×" onChange={(v) => setG({ special: v })} />
+          </Row>
+          <Row label="Bước tăng/giảm cược">
+            <Stepper value={r.step} step={1} min={1} onChange={(v) => setG({ step: v })} />
+          </Row>
+        </div>
+      </>
+    )
+  return (
+    <>
+      <Label>Liêng</Label>
+      <div className="card px-4">
+        <Row label="Tiền gà mặc định" hint="Mỗi người bỏ vào đầu ván">
+          <Stepper value={r.ante} onChange={(v) => setG({ ante: v })} />
+        </Row>
+        <Row label="Bước tố" hint="Mỗi lần bấm + / −">
+          <Stepper value={r.step} step={1} min={1} onChange={(v) => setG({ step: v })} />
+        </Row>
+      </div>
+    </>
+  )
+}
+
+export default function RatesEditor({ rates, onChange, playerCount = 4, game }) {
+  const set0 = (patch) => onChange({ ...rates, ...patch })
+  if (game === 'bacay' || game === 'lieng') return <GameRates rates={rates} set={set0} game={game} />
+  if (!game)
+    return (
+      <div>
+        <RatesEditor rates={rates} onChange={onChange} playerCount={playerCount} game="phom" />
+        <GameRates rates={rates} set={set0} game="bacay" />
+        <GameRates rates={rates} set={set0} game="lieng" />
+      </div>
+    )
+
   const set = (patch) => onChange({ ...rates, ...patch })
   const setChot = (i, v) => set({ chot: rates.chot.map((x, j) => (j === i ? v : x)) })
   const setU = (id, patch) => set({ uTypes: rates.uTypes.map((t) => (t.id === id ? { ...t, ...patch } : t)) })
@@ -22,7 +68,7 @@ export default function RatesEditor({ rates, onChange, playerCount = 4 }) {
 
   return (
     <div>
-      <Label>Xếp hạng (trả cho người nhất)</Label>
+      <Label>Phỏm · xếp hạng (trả cho người nhất)</Label>
       <div className="card px-4">
         <Row label="Về nhì">
           <Stepper value={rates.nhi} onChange={(v) => set({ nhi: v })} />

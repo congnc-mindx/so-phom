@@ -8,6 +8,7 @@ import {
   getDoc,
   getDocs,
   initializeFirestore,
+  memoryLocalCache,
   onSnapshot,
   persistentLocalCache,
   persistentMultipleTabManager,
@@ -27,14 +28,19 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig)
 export const auth = getAuth(app)
 
+// Trình duyệt trong app (Zalo, Messenger, Facebook…) hay lỗi IndexedDB → dùng cache bộ nhớ
+export const inAppBrowser = /Zalo|FBAN|FBAV|FB_IAB|Messenger|Instagram|Line\/|TikTok|musical_ly/i.test(navigator.userAgent)
+
 let db
 try {
   db = initializeFirestore(app, {
     ignoreUndefinedProperties: true,
-    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+    localCache: inAppBrowser
+      ? memoryLocalCache()
+      : persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
   })
 } catch {
-  db = initializeFirestore(app, { ignoreUndefinedProperties: true })
+  db = initializeFirestore(app, { ignoreUndefinedProperties: true, localCache: memoryLocalCache() })
 }
 
 let resolveAuth
@@ -54,6 +60,7 @@ const clean = (o) => JSON.parse(JSON.stringify(o))
 
 export function sessionMeta(s) {
   return clean({
+    game: s.game || 'phom',
     name: s.name,
     date: s.date,
     players: s.players,
@@ -116,17 +123,32 @@ async function doDelete(sid) {
 }
 
 export async function lookupCode(code) {
-  await whenAuthed()
   const snap = await getDoc(doc(db, 'codes', code.toUpperCase()))
   return snap.exists() ? snap.data().sid : null
 }
 
-/** Theo dõi 1 phiên. onMeta(data|null, {fromCache, pending}), onRounds(rounds, {pending}) */
-export function watchSession(sid, onMeta, onRounds) {
+/** Theo dõi 1 phiên (đọc công khai, không cần chờ đăng nhập).
+ *  onMeta(data|null, {fromCache, pending}), onRounds(rounds, {pending}), onError(err) */
+export function watchSession(sid, onMeta, onRounds, onError = log) {
   let unsubs = []
   let stopped = false
-  whenAuthed().then(() => {
-    if (stopped) return
+  let retried = false
+  const stopAll = () => {
+    unsubs.forEach((u) => u())
+    unsubs = []
+  }
+  const fail = (e) => {
+    log(e)
+    // luật cũ yêu cầu đăng nhập → đợi đăng nhập ẩn danh rồi thử lại 1 lần
+    if (e?.code === 'permission-denied' && !retried) {
+      retried = true
+      stopAll()
+      whenAuthed().then(() => !stopped && start())
+      return
+    }
+    onError(e)
+  }
+  const start = () => {
     unsubs.push(
       onSnapshot(
         sessionRef(sid),
@@ -136,7 +158,7 @@ export function watchSession(sid, onMeta, onRounds) {
             fromCache: snap.metadata.fromCache,
             pending: snap.metadata.hasPendingWrites,
           }),
-        log,
+        fail,
       ),
       onSnapshot(
         roundsCol(sid),
@@ -145,13 +167,14 @@ export function watchSession(sid, onMeta, onRounds) {
           const rounds = qs.docs.map((d) => d.data()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
           onRounds(rounds, { pending: qs.metadata.hasPendingWrites, fromCache: qs.metadata.fromCache })
         },
-        log,
+        fail,
       ),
     )
-  })
+  }
+  start()
   return () => {
     stopped = true
-    unsubs.forEach((u) => u())
+    stopAll()
   }
 }
 
@@ -160,3 +183,4 @@ export const newCode = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => ALPHABET[b % ALPHABET.length]).join('')
 
 export const inviteLink = (sid) => `${location.origin}${location.pathname}#/j/${sid}`
+export const viewLink = (sid) => `${location.origin}${location.pathname}#/xem/${sid}`

@@ -13,7 +13,16 @@ export const DEFAULT_RATES = {
     { id: 'tron', name: 'Ù tròn (10 lá)', amount: 40, desc: 'Ù khi trên tay có 10 lá, tất cả đều vào phỏm' },
     { id: 'xuong', name: 'Ù xuông', amount: 40, desc: 'Ù mà không ăn cây nào của ai, tự bốc đủ 3 phỏm (luật nhiều nhóm)' },
   ],
+  bacay: { bet: 10, special: 2, step: 5 },
+  lieng: { ante: 5, step: 5 },
 }
+
+export const GAMES = {
+  phom: { name: 'Phỏm', short: 'Phỏm', min: 4, max: 4 },
+  bacay: { name: 'Ba cây', short: 'Ba cây', min: 2, max: 10 },
+  lieng: { name: 'Liêng', short: 'Liêng', min: 2, max: 10 },
+}
+export const gameOf = (s) => (GAMES[s?.game] ? s.game : 'phom')
 
 /** Bổ sung các kiểu ù mặc định còn thiếu (giữ nguyên giá người dùng đã đặt) */
 export function withBuiltinUTypes(rates) {
@@ -37,6 +46,8 @@ export function normalizeRates(r) {
     ...r,
     chot: Array.isArray(r.chot) && r.chot.length === 3 ? r.chot : base.chot,
     uTypes: Array.isArray(r.uTypes) && r.uTypes.length ? r.uTypes : base.uTypes,
+    bacay: { ...base.bacay, ...(r.bacay || {}) },
+    lieng: { ...base.lieng, ...(r.lieng || {}) },
   }
 }
 
@@ -85,7 +96,38 @@ export function computeRound(round, players, rates) {
     lines.push({ from, to, amount, label })
   }
 
-  if (round.kind === 'u') {
+  if (round.kind === 'pot') {
+    const stakes = round.stakes || {}
+    const winners = (round.winners || []).filter((w) => w in deltas)
+    if (winners.length) {
+      for (const id of ids) {
+        if (winners.includes(id)) continue
+        const st = Number(stakes[id]) || 0
+        if (!st) continue
+        const share = st / winners.length
+        winners.forEach((w) => pay(id, w, share, 'Thua gà'))
+      }
+      // phần góp của người thắng khác (khi chia gà nhiều người)
+      if (winners.length > 1) {
+        winners.forEach((a) => {
+          const st = Number(stakes[a]) || 0
+          if (!st) return
+          winners.forEach((b) => b !== a && pay(a, b, st / winners.length, 'Chia gà'))
+        })
+      }
+    }
+  } else if (round.kind === 'chuong') {
+    const d = round.dealer
+    const sp = rates.bacay?.special || 2
+    if (d && d in deltas) {
+      for (const [id, b] of Object.entries(round.bets || {})) {
+        if (id === d || !b || b.skip || !b.result || b.result === 'draw') continue
+        const amt = (Number(b.amount) || 0) * (b.x2 ? sp : 1)
+        if (b.result === 'win') pay(d, id, amt, `Thắng chương${b.x2 ? ` ×${sp}` : ''}`)
+        else pay(id, d, amt, `Thua chương${b.x2 ? ` ×${sp}` : ''}`)
+      }
+    }
+  } else if (round.kind === 'u') {
     if (round.uBy) {
       const t = getUType(rates, round)
       const others = ids.filter((i) => i !== round.uBy)
@@ -117,7 +159,15 @@ export function computeRound(round, players, rates) {
 
 export function validateRound(round, players) {
   const ids = players.map((p) => p.id)
-  if (round.kind === 'u') {
+  if (round.kind === 'pot') {
+    if (!Object.values(round.stakes || {}).some((v) => Number(v) > 0)) return 'Nhập tiền gà'
+    if (!round.winners?.length) return 'Chạm chọn người thắng'
+  } else if (round.kind === 'chuong') {
+    if (!round.dealer) return 'Chọn người làm chương'
+    const others = ids.filter((i) => i !== round.dealer && !round.bets?.[i]?.skip)
+    if (!others.length) return 'Cần ít nhất 1 người đánh với chương'
+    if (others.some((i) => !round.bets?.[i]?.result)) return 'Chọn thắng/hòa/thua cho từng người'
+  } else if (round.kind === 'u') {
     if (!round.uBy) return 'Chọn người ù'
     if (round.den && !round.denBy) return 'Chọn người phải đền'
   } else {
@@ -134,6 +184,8 @@ export function validateRound(round, players) {
 }
 
 export function roundWinner(round) {
+  if (round.kind === 'pot') return round.winners?.[0]
+  if (round.kind === 'chuong') return null
   return round.kind === 'u' ? round.uBy : round.order?.[0]
 }
 
@@ -146,6 +198,22 @@ export function sessionTotals(session) {
     history.push({ round: r, deltas, cumulative: { ...totals } })
   }
   return { totals, history }
+}
+
+export function genericStats(session) {
+  const st = Object.fromEntries(session.players.map((p) => [p.id, { win: 0, lose: 0, best: 0, worst: 0, chuong: 0 }]))
+  for (const r of session.rounds) {
+    const { deltas } = computeRound(r, session.players, session.rates)
+    for (const [id, v] of Object.entries(deltas)) {
+      if (!st[id]) continue
+      if (v > 0) st[id].win++
+      if (v < 0) st[id].lose++
+      st[id].best = Math.max(st[id].best, v)
+      st[id].worst = Math.min(st[id].worst, v)
+    }
+    if (r.kind === 'chuong' && st[r.dealer]) st[r.dealer].chuong++
+  }
+  return st
 }
 
 export function sessionStats(session) {
@@ -176,7 +244,8 @@ export function sessionStats(session) {
 export function settle(totals) {
   const cred = []
   const debt = []
-  for (const [id, v] of Object.entries(totals)) {
+  for (const [id, raw] of Object.entries(totals)) {
+    const v = Math.round(raw * 10) / 10
     if (v > 0) cred.push({ id, v })
     else if (v < 0) debt.push({ id, v: -v })
   }
@@ -186,18 +255,29 @@ export function settle(totals) {
   let i = 0
   let j = 0
   while (i < debt.length && j < cred.length) {
-    const amt = Math.min(debt[i].v, cred[j].v)
-    out.push({ from: debt[i].id, to: cred[j].id, amount: amt })
-    debt[i].v -= amt
-    cred[j].v -= amt
-    if (!debt[i].v) i++
-    if (!cred[j].v) j++
+    const amt = Math.round(Math.min(debt[i].v, cred[j].v) * 10) / 10
+    if (amt > 0) out.push({ from: debt[i].id, to: cred[j].id, amount: amt })
+    debt[i].v = Math.round((debt[i].v - amt) * 10) / 10
+    cred[j].v = Math.round((cred[j].v - amt) * 10) / 10
+    if (debt[i].v <= 0) i++
+    if (cred[j].v <= 0) j++
   }
   return out
 }
 
 export function roundHeadline(round, players, rates) {
   const n = (id) => players.find((p) => p.id === id)?.name ?? '?'
+  if (round.kind === 'pot') {
+    const pot = Object.values(round.stakes || {}).reduce((a, v) => a + (Number(v) || 0), 0)
+    const w = (round.winners || []).map(n).join(', ')
+    return `${w || '?'} ăn gà ${pot}k`
+  }
+  if (round.kind === 'chuong') {
+    const bets = Object.entries(round.bets || {}).filter(([id, b]) => id !== round.dealer && !b?.skip)
+    const win = bets.filter(([, b]) => b.result === 'win').length
+    const lose = bets.filter(([, b]) => b.result === 'lose').length
+    return `${n(round.dealer)} làm chương · ăn ${lose}, đền ${win}`
+  }
   if (round.kind === 'u') {
     if (!round.uBy) return 'Ù'
     const t = getUType(rates, round)
