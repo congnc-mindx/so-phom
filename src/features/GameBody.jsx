@@ -2,10 +2,12 @@ import { Crown, Minus, Plus } from 'lucide-react'
 import { motion } from 'motion/react'
 import { Avatar, Label, Segmented } from '../components/ui'
 import { cx, haptic, money } from '../lib/utils'
+import { normalizeRates } from '../lib/scoring'
 
 /** Ván mới cho Ba cây / Liêng: kế thừa ván trước cho nhanh */
 export function initGameRound(game, session) {
-  const { players, rates } = session
+  const { players } = session
+  const rates = normalizeRates(session.rates)
   const last = [...session.rounds].reverse().find((r) => r.kind === 'pot' || r.kind === 'chuong')
   if (game === 'bacay' && (!last || last.kind === 'chuong')) {
     const bets = {}
@@ -254,7 +256,8 @@ function ChuongBody({ d: raw, setD, session }) {
   )
 }
 
-export default function GameBody({ game, d, setD, session }) {
+export default function GameBody({ game, d, setD, session: raw }) {
+  const session = { ...raw, rates: normalizeRates(raw.rates) }
   const { rates } = session
   if (game === 'lieng') return <PotBody d={d} setD={setD} session={session} step={rates.lieng.step} game="lieng" />
   return (

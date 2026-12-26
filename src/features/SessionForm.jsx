@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { Avatar, Button, Label, Segmented, Sheet } from '../components/ui'
 import RatesEditor from './RatesEditor'
 import { useStore } from '../store'
-import { GAMES, gameOf } from '../lib/scoring'
+import { GAMES, gameOf, normalizeRates } from '../lib/scoring'
 import { cx, haptic, todayISO } from '../lib/utils'
 
 function defaultName(game = 'phom') {
@@ -50,14 +50,14 @@ export default function SessionForm({ open, onClose, session, onSubmit }) {
       const ps = session.players.map((p) => ({ ...p }))
       for (let c = 0; ps.length < GAMES[g].min; c++) if (!ps.some((p) => p.color === c)) ps.push({ name: '', color: c })
       setPlayers(ps)
-      setRates(session.rates)
+      setRates(normalizeRates(session.rates))
     } else {
       setGame('phom')
       setName(defaultName('phom'))
       setNameTouched(false)
       setDate(todayISO())
       setPlayers(slots(4))
-      setRates(structuredClone(defaultRates))
+      setRates(normalizeRates(structuredClone(defaultRates)))
     }
     setShowRates(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps

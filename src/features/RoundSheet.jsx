@@ -7,6 +7,7 @@ import {
   computeRound,
   emptyRound,
   gameOf,
+  normalizeRates,
   getUType,
   positionKey,
   validateRound,
@@ -65,7 +66,8 @@ function CycleChip({ players, value, onChange, exclude }) {
 }
 
 export default function RoundSheet({ open, onClose, session, round, roundNo, onSave, onDelete }) {
-  const { players, rates } = session
+  const { players } = session
+  const rates = useMemo(() => normalizeRates(session.rates), [session.rates])
   const game = gameOf(session)
   const ids = players.map((p) => p.id)
   const [d, setD] = useState(emptyRound())

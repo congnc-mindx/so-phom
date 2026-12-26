@@ -166,13 +166,23 @@ export const useStore = create(
     }),
     {
       name: 'so-phom-v1',
-      version: 2,
-      migrate(state, version) {
-        if (version < 2 && state) {
+      version: 3,
+      migrate(state) {
+        if (state) {
           state.defaultRates = withBuiltinUTypes(state.defaultRates)
           state.sessions = (state.sessions || []).map((s) => ({ ...s, rates: withBuiltinUTypes(s.rates) }))
         }
         return state
+      },
+      // luôn bổ sung khóa mức tiền mới (bacay, lieng…) khi nạp dữ liệu cũ
+      merge(persisted, current) {
+        const p = persisted || {}
+        return {
+          ...current,
+          ...p,
+          defaultRates: normalizeRates(p.defaultRates || current.defaultRates),
+          sessions: (p.sessions || []).map((s) => ({ ...s, rates: normalizeRates(s.rates) })),
+        }
       },
     },
   ),

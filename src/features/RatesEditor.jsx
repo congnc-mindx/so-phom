@@ -1,3 +1,4 @@
+import { DEFAULT_RATES } from '../lib/scoring'
 import { Plus, Trash2 } from 'lucide-react'
 import { Label, Stepper } from '../components/ui'
 import { uid } from '../lib/utils'
@@ -15,7 +16,7 @@ function Row({ label, hint, children }) {
 }
 
 function GameRates({ rates, set, game }) {
-  const r = rates[game]
+  const r = { ...DEFAULT_RATES[game], ...(rates[game] || {}) }
   const setG = (patch) => set({ [game]: { ...r, ...patch } })
   if (game === 'bacay')
     return (
